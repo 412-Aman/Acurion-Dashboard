@@ -21,6 +21,34 @@ export function normalizeRecentAlert(item) {
   };
 }
 
+// K7's live view of an uploaded file (the host's k7.work), for the K7 Live page: the step it is on, its own words,
+// the file's real numbers as they become known, a few real paths of money through the file, the payments it
+// suspects most after each look, and the seconds each step took.
+export const WORK_STEPS = ['reading', 'clues', 'normal', 'planting', 'teaching', 'second', 'around', 'sending', 'done', 'failed'];
+const WORK_KEY = /^[a-z_]{1,32}$/;
+const payment = item => ({ from: text(item?.from).slice(0, 80), to: text(item?.to).slice(0, 80), amount: number(item?.amount),
+  currency: text(item?.currency).slice(0, 8) || null, time: number(item?.time) });
+const counts = (raw, keep) => Object.fromEntries(Object.entries(raw && typeof raw === 'object' ? raw : {})
+  .filter(([key, value]) => keep(key) && number(value) != null).map(([key, value]) => [key, number(value)]));
+
+export function normalizeWork(raw) {
+  if (!raw || typeof raw !== 'object' || !WORK_STEPS.includes(raw.step)) return null;
+  const whole = p => p.from && p.to;
+  // One alarm with its money trail: the payments into its sender before it and out of its receiver after it.
+  const spot = raw.spotlight?.alarm && typeof raw.spotlight.alarm === 'object' ? {
+    alarm: { ...payment(raw.spotlight.alarm), reason: text(raw.spotlight.alarm.reason).slice(0, 300), score: number(raw.spotlight.alarm.score), rank: number(raw.spotlight.alarm.rank) },
+    before: list(raw.spotlight.before).slice(0, 4).map(payment).filter(whole), after: list(raw.spotlight.after).slice(0, 4).map(payment).filter(whole) } : null;
+  return {
+    spotlight: spot && whole(spot.alarm) ? spot : null,
+    id: text(raw.id), file: text(raw.file), step: raw.step, text: text(raw.text).slice(0, 300),
+    seconds: number(raw.seconds) ?? 0, stepSeconds: number(raw.step_seconds) ?? 0,
+    numbers: counts(raw.numbers, key => WORK_KEY.test(key)), steps: counts(raw.steps, key => WORK_STEPS.includes(key)),
+    shapes: counts(raw.shapes, key => /^[a-z][a-z -]{0,39}$/i.test(key)), look: ['first', 'second'].includes(raw.look) ? raw.look : null,
+    paths: list(raw.paths).slice(0, 6).map(path => list(path).slice(0, 8).map(payment).filter(whole)).filter(path => path.length > 0),
+    suspects: list(raw.suspects).slice(0, 40).map(payment).filter(whole),
+  };
+}
+
 // raw: the /hostDesk/status value; now: the server's current time in milliseconds.
 export function normalizeHostStatus(raw, now, { signedIn = true } = {}) {
   if (!signedIn) return { connection: 'signed-out', lastSeen: null, k7: offlineK7(''), uploads: { state: 'offline', problem: '' } };
@@ -40,12 +68,13 @@ export function normalizeHostStatus(raw, now, { signedIn = true } = {}) {
       speed: number(k7.speed), alerts: number(k7.alerts) ?? 0, watch: number(k7.watch) ?? 0,
       paymentTime: text(k7.payment_time) || null, model: text(k7.model) || 'Acurion K7', dataset: text(k7.dataset),
       copyProblem: text(k7.copy_problem), recent: list(k7.recent).map(normalizeRecentAlert).filter(a => a.alertId),
+      work: normalizeWork(k7.work),
     },
     uploads: { state: ['ready', 'busy'].includes(raw.uploads?.state) ? raw.uploads.state : 'offline', problem: text(raw.uploads?.problem) },
   };
 }
 function offlineK7(problem) {
-  return { state: 'offline', problem, sent: 0, total: 0, progress: 0, speed: null, alerts: 0, watch: 0, paymentTime: null, model: 'Acurion K7', dataset: '', copyProblem: '', recent: [] };
+  return { state: 'offline', problem, sent: 0, total: 0, progress: 0, speed: null, alerts: 0, watch: 0, paymentTime: null, model: 'Acurion K7', dataset: '', copyProblem: '', recent: [], work: null };
 }
 
 // Shown beside Start once the host confirms it, then cleared after CONFIRM_MS.

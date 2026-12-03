@@ -38,7 +38,7 @@ let clock = Date.parse('2022-10-26T21:00:00Z'), nextAlertAt = 0, alertNumber = 0
 setTimeout(() => { status.k7.state = 'ready'; push(); }, 2500);
 setInterval(() => {
   const k7 = status.k7;
-  if (k7.state === 'running') {
+  if (k7.state === 'running' && !k7.work) {   // the recording; an upload's live run (previewLive) counts for itself
     k7.speed = 110.8; k7.sent = Math.min(k7.total, k7.sent + 111); clock += 34000; k7.payment_time = new Date(clock).toISOString().replace('.000', '');
     k7.watch += Math.random() < .35 ? 1 : 0;
     if (Date.now() >= nextAlertAt) {
@@ -56,7 +56,7 @@ setInterval(() => {
 export function watchPreviewStatus(listener) { statusListeners.add(listener); listener(structuredClone(status)); return () => statusListeners.delete(listener); }
 export async function previewCommand(action) {
   await new Promise(r => setTimeout(r, 700));
-  if (action === 'start') { status.k7.state = 'running'; nextAlertAt = Date.now() + 5000; } else { status.k7.state = 'paused'; status.k7.speed = null; }
+  if (action === 'start') { status.k7.state = 'running'; delete status.k7.work; nextAlertAt = Date.now() + 5000; } else { status.k7.state = 'paused'; status.k7.speed = null; }
   push();
   return { ok: true, message: action === 'start' ? 'K7 is running.' : 'K7 is paused.' };
 }
@@ -95,15 +95,66 @@ export async function previewConfirm(id, mapping) {
   Object.assign(job, { status: 'queued', mapping: Object.keys(mapping || {}).length ? mapping : null }); pushJobs();
   (async () => {
     await step(job, 1500, { status: 'received', progress: { note: 'Received by the Acurion host' } });
-    await step(job, 1200, { status: 'analysing', progress: { done: 1, total: 3, note: 'Analysing 482,089 transactions' } });
-    await step(job, 4000, { progress: { done: 2, total: 3, note: 'Finding laundering networks' } });
-    await step(job, 2500, { status: 'succeeded', finishedAt: Date.now(), progress: { note: 'Finished' }, summary: {
-      transactions: 482089, accounts: 224616, highRisk: 49, mediumRisk: 9864, highRiskAccounts: 73, networks: 29, alertsWritten: 99, networksWritten: 15, transactionsWritten: 172,
-      networkPatterns: [{ pattern: 'PASS-THROUGH', count: 10 }, { pattern: 'SIMPLE', count: 7 }, { pattern: 'FAN-IN', count: 5 }, { pattern: 'CHAIN', count: 3 }, { pattern: 'ROUND-TRIP', count: 2 }, { pattern: 'FAN-OUT', count: 2 }],
-      model: 'Acurion core model (acurion-risk-core)', trust: 'good', start: '2022-09-06T00:00:00Z', end: '2022-09-06T23:59:00Z',
-      warnings: ['The file covers only 24 hours. The model relies on each account’s earlier activity, so it misses more money laundering in short files. Include at least 7 days of transactions when possible.'],
-      evaluation: { labelColumn: 'Is Laundering', positives: 531, precision: .9388, recall: .0866, averagePrecision: .2569 } } });
+    await step(job, 800, { status: 'analysing', progress: { note: 'K7 is reading the file' } });
+    const alarms = await previewLive(job);
+    await step(job, 500, { status: 'succeeded', finishedAt: Date.now(), progress: { note: 'Finished' }, summary: {
+      transactions: 300000, checked: 206217, historyTransactions: 93783, highRisk: alarms, alertsWritten: alarms, networksWritten: 0,
+      model: 'Acurion K7 (the laundering-smart model, net3)', start: '2025-01-01T00:00:00Z', end: '2025-02-02T19:38:10Z' } });
   })();
+}
+
+// The K7 Live page without a host: model B checking an uploaded file, step by step (k7.work), about ten times
+// faster than the Acurion computer. Simulated accounts and payments, seeded, so every run looks the same.
+async function previewLive(job) {
+  let seed = 7;
+  const random = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
+  const first = Date.parse('2025-01-01T00:00:00Z'), last = first + 32.8 * 864e5, judgedFrom = first + 10.9 * 864e5;
+  const account = () => `${1000000 + Math.floor(random() * 4000000)}:A${String(Math.floor(random() * 30000)).padStart(6, '0')}`;
+  const at = (from = judgedFrom) => Math.round(from + random() * (last - from));
+  const pay = (from, to, amount, time) => ({ from, to, amount: Math.round(amount * 100) / 100, currency: 'USD', time });
+  const chain = () => { let from = account(), amount = 200 + random() * 4000, time = at(first); return Array.from({ length: 5 }, () => {
+    const hop = pay(from, account(), amount, time); from = hop.to; amount *= .7 + random() * .5; time += (2 + random() * 60) * 36e5; return hop; }); };
+  const suspects = () => Array.from({ length: 24 }, () => pay(account(), account(), 50 + random() * 9000, at()));
+  const work = { id: job.id, file: job.fileName, step: 'reading', text: 'reading the file: 300,000 payments', numbers: {}, steps: {}, seconds: 0, step_seconds: 0 };
+  const k7 = status.k7, began = Date.now();
+  let stepAt = began;
+  Object.assign(k7, { state: 'running', total: 300000, sent: 0, alerts: 0, speed: null, recent: [], work, model: 'Acurion K7 (the laundering-smart model, net3)' });
+  const tick = setInterval(() => { work.seconds = Math.round((Date.now() - began) / 1000); work.step_seconds = Math.round((Date.now() - stepAt) / 1000); }, 1000);
+  const go = async (key, text, ms, share, facts = {}) => {
+    if (key !== work.step) { work.steps[work.step] = Math.round((Date.now() - stepAt) / 1000); stepAt = Date.now(); }
+    Object.assign(work, { step: key, text }); Object.assign(work.numbers, facts); k7.sent = Math.round(300000 * share);
+    job.progress = { note: `K7 is ${text}` }; pushJobs(); push();
+    await new Promise(r => setTimeout(r, ms));
+  };
+  await new Promise(r => setTimeout(r, 4000));
+  Object.assign(work.numbers, { payments: 300000, accounts: 13508, days: 32.8, currencies: 8, history_days: 10.9, history_payments: 93783, judged: 206217,
+    first, judged_from: judgedFrom, last, aimed: 3000 });
+  work.paths = [chain(), chain(), chain()];
+  await go('clues', 'connecting accounts: 13,508 accounts, 300,000 payments', 7000, .22);
+  await go('normal', 'learning what is normal', 2500, .27);
+  for (let schemes = 0; schemes <= 2864; schemes += 358) await go('planting', `planting known schemes: ${schemes.toLocaleString('en-GB')} so far`, 2200, .28 + .42 * schemes / 3000, { schemes });
+  work.shapes = { chain: 227, circle: 222, 'fan-out': 269, 'fan-in': 270, 'scatter-gather': 263, 'gather-scatter': 263, 'stacked layers': 268, structuring: 149, 'pass-through': 211, 'out of profile': 285, 'ping-pong': 201, 'collect and forward': 236 };
+  await go('teaching', 'teaching itself on the planted schemes', 5000, .7, { schemes: 2864, planted: 25127, to_teach: 20839 });
+  Object.assign(work, { suspects: suspects(), look: 'first' });
+  await go('second', 'taking a second look at its strongest suspicions', 4000, .78);
+  Object.assign(work, { suspects: [...work.suspects.slice(0, 12), ...suspects().slice(0, 12)], look: 'second' });
+  await go('second', 'taking a second look at its 206 strongest suspicions', 4000, .9, { suspicions: 206, pool: 4124 });
+  await go('around', 'checking the payments around each suspicion', 3000, .98);
+  const total = 2788, times = Array.from({ length: total }, () => at()).sort((a, b) => a - b);
+  for (let sent = 0; sent < total;) {
+    const next = Math.min(total, sent + 233);
+    for (let k = sent; k < next; k++) k7.recent.unshift({ alertId: `al_live${k}`, accountId: account(), riskScore: Math.round((.95 + random() * .05) * 1e4) / 1e4, severity: 'high',
+      timestamp: new Date(times[k]).toISOString().replace('.000', ''), reason: `K7's alert list (the model without answers): ${reasons[k % reasons.length].split('; ')[0]}` });
+    k7.recent = k7.recent.slice(0, 20); k7.alerts = sent = next; k7.sent = 300000;
+    const flagged = pay(account(), account(), 80 + random() * 4000, times[next - 1]);
+    work.spotlight = { alarm: { ...flagged, reason: reasons[next % reasons.length], score: .99, rank: next === total ? 1 : 40 },
+      before: [0, 1, 2].map(i => pay(account(), flagged.from, flagged.amount * (.3 + random() * .5), flagged.time - (i + 1) * 36e5)),
+      after: [0, 1].map(i => pay(flagged.to, account(), flagged.amount * (.4 + random() * .4), flagged.time + (i + 1) * 54e5)) };
+    await go('sending', `sending the alarms: ${next.toLocaleString('en-GB')} of ${total.toLocaleString('en-GB')}`, 1000, 1, { alarms: total, sent: next });
+  }
+  await go('done', `every payment checked: ${total.toLocaleString('en-GB')} alarms`, 0, 1, { sent: total });
+  clearInterval(tick); Object.assign(k7, { state: 'finished', speed: null }); push();
+  return total;
 }
 export function previewCancel(id) { const job = jobs.get(id); if (job && ['uploading', 'queued', 'columns'].includes(job.status)) { job.status = 'cancelled'; pushJobs(); } }
 

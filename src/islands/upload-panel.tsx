@@ -11,6 +11,7 @@ import { infoButton } from '../components/infoPop.js';
 import { escapeHTML as esc } from '../components/icons.js';
 import { patternName } from '../components/modelExplanation.js';
 import { formatDateTime } from '../lib/utils.js';
+import { openK7Live } from './k7-live';
 
 const FORMATS: Record<string, string> = { ibm_aml: 'IBM AML layout', paysim: 'PaySim layout' };
 const STEPS = ['File', 'Columns', 'Scan', 'Results'];
@@ -236,11 +237,13 @@ export function UploadPanel({ host, onClose, readOnly = false }: { host: any; on
     at = 1; kicker = job.fileName; title = 'Check the columns';
     body = <Review s={s} />;
     const problem = reviewProblem(s.picks, job.columns.fixed);
-    foot = <><button type="button" className="island-button" onClick={cancelJob}>Cancel upload</button><button ref={primary as any} type="button" className="island-button is-primary" disabled={!!problem || s.confirming} onClick={confirmPicks}>{s.confirming ? 'Starting…' : 'Looks right, scan it'}</button></>;
+    // Once the columns are saved, K7 Live takes the whole screen and shows K7 checking the file, step by step.
+    const scan = () => confirmPicks().then(() => { if (uploadState().step === 'analysing') openK7Live(job.id, true); });
+    foot = <><button type="button" className="island-button" onClick={cancelJob}>Cancel upload</button><button ref={primary as any} type="button" className="island-button is-primary" disabled={!!problem || s.confirming} onClick={scan}>{s.confirming ? 'Starting…' : 'Looks right, scan it'}</button></>;
   } else if (s.step === 'analysing') {
     at = 2; title = 'Scanning for laundering';
     body = <div className="up-center"><span className="up-orb is-pulsing"><Icon name="graph" size={26} /></span><p className="up-center-title">{job?.fileName || s.file?.name}</p><p>{status === 'analysing' && job?.progress?.note ? job.progress.note : 'Checking every payment and the links between accounts.'}</p><ScanStages status={status} /><p className="up-hint">You can keep working. The pill tells you when it is done.</p></div>;
-    foot = <>{status === 'queued' && job?.mine ? <button type="button" className="island-button" onClick={cancelJob}>Cancel upload</button> : null}{keepWorking}</>;
+    foot = <>{status === 'queued' && job?.mine ? <button type="button" className="island-button" onClick={cancelJob}>Cancel upload</button> : null}<button type="button" className="island-button" onClick={() => openK7Live(job?.id || s.jobId || null, true)}>Watch K7 live</button>{keepWorking}</>;
   } else if (s.step === 'done') {
     at = 3; kicker = job.fileName; title = 'Scan complete';
     body = <Results job={job} />;

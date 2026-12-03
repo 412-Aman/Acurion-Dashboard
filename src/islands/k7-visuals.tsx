@@ -11,6 +11,7 @@ import { formatCount } from '../lib/hostStatus.js';
 import { estimateSent, shortAccount } from '../lib/moneyTrail.js';
 import { getK7Trail } from '../lib/dataService.js';
 import { formatRisk } from '../lib/utils.js';
+import { openK7Live } from './k7-live';
 
 const TEAL = [63, 179, 168], RED = [232, 106, 106], AMBER = [227, 166, 74], FAINT = [140, 157, 176];
 const rgba = (c: number[], a: number) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
@@ -339,6 +340,7 @@ function K7Stage() {
     <section className="k7-panel k7-scan" aria-label="K7 checking payments">
       <header className="k7-panel-head">
         <span className="k7-kicker"><i className="k7-live-dot" data-state={k7.state} aria-hidden="true" />Live scan</span>
+        {k7.work ? <button type="button" className="k7-live-open" onClick={() => openK7Live(k7.work.id || null, true)}>Open K7 Live</button> : null}
         <span className="k7-checked"><LiveCount k7={k7} at={at} /> <small>of {formatCount(k7.total)} checked</small></span>
       </header>
       <div className="k7-lane">

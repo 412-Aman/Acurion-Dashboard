@@ -46,6 +46,28 @@ test('unknown values from the host are made safe', () => {
   assert.equal(status.k7.recent.length, 1); assert.equal(status.k7.recent[0].riskScore, null);
 });
 
+test('K7 Live: the live view of an upload keeps a steady shape, and anything unknown is left out', () => {
+  const work = { id: 'job-1', file: 'bank.csv', step: 'planting', text: 'planting known schemes: 1,500 so far', seconds: 74, step_seconds: 12,
+    numbers: { payments: 300000, schemes: '1500', bad: 'x', 'Not a key': 3 }, steps: { reading: 20, clues: 8, dancing: 5 },
+    shapes: { chain: 179, 'fan-out': 120, 'stacked layers': 64, 'no/slash': 1 }, look: 'first',
+    paths: { 0: { 0: { from: '1:A', to: '1:B', amount: 9.5, currency: 'USD', time: 1000 }, 1: { from: '', to: '1:C' } } },
+    suspects: [{ from: '1:A', to: '1:B', amount: null, currency: 'EUR', time: 2000 }],
+    spotlight: { alarm: { from: '1:B', to: '1:C', amount: 9, currency: 'USD', time: 3000, reason: 'It pays back an account.', score: 0.99, rank: 1 },
+      before: [{ from: '1:A', to: '1:B', amount: 9.5, currency: 'USD', time: 1000 }], after: { 0: { from: '1:C', to: '' } } } };
+  const live = normalizeHostStatus({ ...running, k7: { ...running.k7, work } }, NOW).k7.work;
+  assert.equal(live.step, 'planting'); assert.equal(live.stepSeconds, 12); assert.equal(live.look, 'first');
+  assert.deepEqual(live.numbers, { payments: 300000, schemes: 1500 });
+  assert.deepEqual(live.steps, { reading: 20, clues: 8 });
+  assert.deepEqual(live.shapes, { chain: 179, 'fan-out': 120, 'stacked layers': 64 });
+  assert.deepEqual(live.paths, [[{ from: '1:A', to: '1:B', amount: 9.5, currency: 'USD', time: 1000 }]]);
+  assert.equal(live.suspects[0].amount, null); assert.equal(live.suspects[0].currency, 'EUR');
+  assert.equal(live.spotlight.alarm.reason, 'It pays back an account.'); assert.equal(live.spotlight.alarm.rank, 1);
+  assert.equal(live.spotlight.before.length, 1); assert.deepEqual(live.spotlight.after, []);
+  assert.equal(normalizeHostStatus({ ...running, k7: { ...running.k7, work: { ...work, spotlight: { alarm: { from: '1:B' } } } } }, NOW).k7.work.spotlight, null);
+  assert.equal(normalizeHostStatus({ ...running, k7: { ...running.k7, work: { step: 'dancing' } } }, NOW).k7.work, null);
+  assert.equal(normalizeHostStatus(running, NOW).k7.work, null);
+});
+
 test('new alerts are found by ID, and nothing is new on the first look', () => {
   const a = [{ alertId: '1' }], b = [{ alertId: '2' }, { alertId: '1' }];
   assert.deepEqual(newRecentAlerts(null, b), []);
