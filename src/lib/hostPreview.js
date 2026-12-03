@@ -107,6 +107,27 @@ export async function previewConfirm(id, mapping) {
 }
 export function previewCancel(id) { const job = jobs.get(id); if (job && ['uploading', 'queued', 'columns'].includes(job.status)) { job.status = 'cancelled'; pushJobs(); } }
 
+// The payments K7 stores with each preview alert: the flagged one, payments into its sender before it and
+// payments out of its receiver after it, the way K7's Firebase copy writes them. Seeded by the alert's number,
+// so the same alert always shows the same trail.
+export function previewTrail(alertId) {
+  const number = Number(String(alertId).match(/^al_preview(\d+)$/)?.[1]);
+  if (!number) return null;
+  let seed = number * 2654435761 % 4294967296;
+  const random = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
+  const account = n => `${16938 + n * 37}:80634E${(n * 7919).toString(16).toUpperCase().padStart(3, '0')}`;
+  const other = () => `${10000 + Math.floor(random() * 90000)}:${Math.floor(random() * 0xfffffff).toString(16).toUpperCase().padStart(7, '0')}0`;
+  const sender = account(number), receiver = other(), at = Date.parse('2022-10-26T21:00:00Z') + number * 300000;
+  const key = `k7-h${String(number * 41).padStart(7, '0')}`, base = Math.round(2000 + random() * 18000);
+  const tx = (place, from, to, amount, minutes) => [`${key}-${place}`, { transactionId: `tx-preview-${number}-${place}`, fromAccount: from, toAccount: to, amountPaid: amount, paymentCurrency: 'US Dollar', timestamp: new Date(at + minutes * 60000).toISOString(), paymentFormat: 'ACH', sourceDataset: 'Acurion K7 live (HI-Large, simulated IBM AML data)' }];
+  const payments = [tx(0, sender, receiver, base, 0)];
+  const ins = 2 + Math.floor(random() * 4), outs = 1 + Math.floor(random() * 4);
+  for (let i = 0; i < ins; i++) payments.push(tx(payments.length, other(), sender, Math.round(base * (.15 + random() * .5)), -60 * (i + 1)));
+  for (let i = 0; i < outs; i++) payments.push(tx(payments.length, receiver, other(), Math.round(base * (.6 + random() * .35) / outs), 90 * (i + 1)));
+  if (number % 3 === 0) payments.push(tx(payments.length, receiver, payments[1][1].fromAccount, Math.round(base * .4), 300));
+  return { key, data: { alertId, accountId: sender, transactionId: `tx-preview-${number}-0`, riskScore: .9 + random() * .09, severity: 'high', status: 'open', timestamp: new Date(at).toISOString() }, transactions: payments };
+}
+
 // Two model alerts as K7 and an upload would write them, so the alert drawer can be checked without a host.
 export function previewAlerts() {
   const now = Date.now();

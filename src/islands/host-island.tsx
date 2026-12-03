@@ -13,11 +13,13 @@ import { formatRisk, formatDateTime } from '../lib/utils.js';
 import { onNotify } from '../lib/notify.js';
 import { onUploadRequest, beginUpload, requestUpload, subscribeUpload, uploadState, sentShare } from '../lib/uploadFlow.js';
 import { UploadPanel } from './upload-panel';
+import { LiveCount, MiniTrail, ScanLane, useK7Feed } from './k7-visuals';
 
-type Notice = { key: string; tone: 'alert' | 'ok' | 'warn' | 'ask' | 'info' | 'tip' | 'busy'; title: string; detail?: string; note?: string; href?: string; jobId?: string; sticky?: boolean };
+type Notice = { key: string; tone: 'alert' | 'ok' | 'warn' | 'ask' | 'info' | 'tip' | 'busy'; title: string; detail?: string; note?: string; href?: string; jobId?: string; sticky?: boolean; alertId?: string };
 type Mode = 'hidden' | 'compact' | 'expanded' | 'notice' | 'upload';
 const STATE_LABEL: Record<string, string> = { 'getting ready': 'Loading', ready: 'Ready', running: 'Running', paused: 'Paused', finished: 'Finished', failed: 'Needs attention', offline: 'Offline' };
 const NOTICE_MS = 5200;
+const ALERT_MS = 7600; // long enough for an alert's money trail to grow and be read
 const ACTIVE_UPLOAD = ['uploading', 'queued', 'received', 'columns', 'analysing'];
 const UPLOAD_WORD: Record<string, string> = { uploading: 'Uploading', columns: 'Check columns', queued: 'In line', received: 'Scanning', analysing: 'Scanning' };
 const openUpload = (jobId?: string) => requestUpload(jobId);
@@ -51,6 +53,13 @@ function MiniRing({ share }: { share: number }) {
 const paymentClock = (iso: string | null) => iso && Number.isFinite(Date.parse(iso)) ? `${new Date(iso).toISOString().slice(11, 16)} UTC` : '–';
 const percent = (value: number) => `${(Math.floor(value * 1000) / 10).toFixed(1)}%`;
 
+// The compact lane in the open panel: the same payments stream, past K7's line.
+function PillLane() {
+  const { status, flags } = useK7Feed();
+  if (!status?.k7) return null;
+  return <div className="island-lane"><ScanLane k7={status.k7} flags={flags} compact /></div>;
+}
+
 function UploadGlyph() {
   return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 15V4m-4.5 4.5L12 4l4.5 4.5" /><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15" /></svg>;
 }
@@ -72,6 +81,7 @@ function HostIsland() {
   const root = useRef<HTMLDivElement>(null), measure = useRef<HTMLDivElement>(null);
   const seenAlerts = useRef<any[] | null>(null), seenJobs = useRef<Map<string, string> | null>(null);
   const timer = useRef<number | undefined>(undefined), confirmTimer = useRef<number | undefined>(undefined), hovering = useRef(false);
+  const sentAt = useRef({ sent: -1, at: 0 });
 
   // A notice raised while a modal (an alert drawer, a case) is open floats above it instead of hiding behind it.
   const [noticeHost, setNoticeHost] = useState<HTMLElement | null>(null);
@@ -81,7 +91,7 @@ function HostIsland() {
     window.clearTimeout(timer.current);
     const close = () => { if (hovering.current) timer.current = window.setTimeout(close, 1200); else setNotice(null); };
     // "Working…" and offline pills stay until something replaces them (with a safety limit); tips stay a little longer.
-    timer.current = window.setTimeout(close, next.sticky ? 45000 : next.tone === 'tip' ? 8000 : NOTICE_MS);
+    timer.current = window.setTimeout(close, next.sticky ? 45000 : next.tone === 'tip' ? 8000 : next.alertId ? ALERT_MS : NOTICE_MS);
   }, []);
 
   useEffect(() => {
@@ -96,10 +106,11 @@ function HostIsland() {
       if (next.connection === 'online') {
         const fresh = newRecentAlerts(seenAlerts.current, next.k7.recent);
         seenAlerts.current = next.k7.recent;
+        if (next.k7.sent !== sentAt.current.sent) sentAt.current = { sent: next.k7.sent, at: performance.now() };
         const first = fresh[0];
         if (first) showNotice({ key: first.alertId, tone: 'alert', title: fresh.length > 1 ? `${fresh.length} new K7 alerts` : 'New K7 alert',
           detail: `${first.accountId} · score ${formatRisk(first.riskScore)} · ${first.severity}`, note: first.reason || 'Open the alert to see K7’s reasons.',
-          href: `alerts.html?alert=${encodeURIComponent(first.alertId)}` });
+          href: `alerts.html?alert=${encodeURIComponent(first.alertId)}`, alertId: first.alertId });
       }
       setStatus(next);
     });
@@ -185,11 +196,11 @@ function HostIsland() {
   };
 
   const noticeView = notice ? (() => {
-    const inner = <><span className="island-notice-mark" aria-hidden="true" />
+    const inner = <>{notice.alertId ? <MiniTrail alertId={notice.alertId} /> : <span className="island-notice-mark" aria-hidden="true" />}
       <motion.span key={`${notice.tone}-${notice.title}`} className="island-notice-text" initial={reduced ? false : { opacity: 0, filter: 'blur(4px)' }} animate={{ opacity: 1, filter: 'blur(0px)' }} transition={{ duration: 0.22 }}><strong>{notice.title}</strong>{notice.detail ? <small>{notice.detail}</small> : null}{notice.note ? <em>{notice.note}</em> : null}</motion.span>
       {notice.href || notice.jobId ? <span className="island-notice-go">Open</span> : null}</>;
     return notice.href || notice.jobId
-      ? <a className="island-notice" href={notice.href || '#'} data-tone={notice.tone} onClick={event => { setNotice(null); if (notice.jobId) { event.preventDefault(); openUpload(notice.jobId); } }}>{inner}</a>
+      ? <a className={`island-notice${notice.alertId ? ' island-catch' : ''}`} href={notice.href || '#'} data-tone={notice.tone} onClick={event => { setNotice(null); if (notice.jobId) { event.preventDefault(); openUpload(notice.jobId); } }}>{inner}</a>
       : <button type="button" className="island-notice" data-tone={notice.tone} aria-label={`${notice.title}. Dismiss`} onClick={() => setNotice(null)}>{inner}</button>;
   })() : null;
   const float = floating && noticeHost ? <FloatingNotice key={notice!.key} host={noticeHost} onGone={dropHost}>{noticeView}</FloatingNotice> : null;
@@ -197,6 +208,7 @@ function HostIsland() {
   const scrim = typeof document === 'undefined' ? null : createPortal(<AnimatePresence>{mode === 'upload' &&
     <motion.div key="scrim" className="island-scrim" aria-hidden="true" onClick={closeUpload} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reduced ? 0.1 : 0.24 }} />}</AnimatePresence>, document.body);
   const k7 = status.k7;
+  const figure = (n: number) => `${formatCount(n)} / ${formatCount(k7.total)}`;
   const controls = canControlDesk(role);
   const spring = reduced ? { duration: 0 } : mode === 'compact' ? { type: 'spring' as const, bounce: 0, duration: 0.42 } : mode === 'upload' ? { type: 'spring' as const, bounce: 0.14, duration: 0.55 } : { type: 'spring' as const, bounce: 0.2, duration: 0.5 };
   const fade = reduced ? { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 }, transition: { duration: 0.15 } }
@@ -215,6 +227,7 @@ function HostIsland() {
         <span className="island-state" data-state={online ? k7.state : 'offline'}>{online ? STATE_LABEL[k7.state] : 'Offline'}</span>
       </div>
       <p className="island-desc">{describeK7(status)}</p>
+      {online && k7.total > 0 && ['running', 'paused', 'finished'].includes(k7.state) && <PillLane />}
       {online && k7.total > 0 && <div className="island-progress">
         <div className="island-track" role="progressbar" aria-valuemin={0} aria-valuemax={k7.total} aria-valuenow={k7.sent} aria-label="Payments checked"><i style={{ width: `${k7.progress * 100}%` }} /></div>
         <div className="island-progress-meta"><span>{formatCount(k7.sent)} of {formatCount(k7.total)} payments checked</span><span>{k7.speed ? `${Math.round(k7.speed)} per second` : percent(k7.progress)}</span></div>
@@ -251,7 +264,7 @@ function HostIsland() {
         : <>
           <span className="island-dot" data-state={k7.state} aria-hidden="true" />
           <span className="island-name">K7</span>
-          {k7.state === 'running' ? <><span className="island-meter" aria-hidden="true"><i style={{ width: `${Math.max(2, k7.progress * 100)}%` }} /></span><span className="island-figure">{formatCount(k7.sent)} / {formatCount(k7.total)}</span></>
+          {k7.state === 'running' ? <><span className="island-meter" aria-hidden="true"><i style={{ width: `${Math.max(2, k7.progress * 100)}%` }} /></span><span className="island-figure"><LiveCount k7={k7} at={sentAt.current.at} format={figure} /></span></>
             : <span className="island-figure">{k7.state === 'paused' ? `Paused · ${percent(k7.progress)}` : k7.state === 'finished' ? `Finished · ${formatCount(k7.alerts)} alerts` : STATE_LABEL[k7.state]}</span>}
           {k7.alerts > 0 && <span className="island-count" aria-label={`${k7.alerts} alerts`}>{formatCount(k7.alerts)}</span>}
         </>}

@@ -1,0 +1,72 @@
+/* K7 at work (src/islands/k7-visuals.tsx): the live scan lane, the money trail of each alert, and the pill's
+   alert notice that grows the trail. Navy like the pill, because it is K7's; red only for alerts, amber only
+   for "worth a look", teal for checked payments. */
+.k7-stage-root:empty { display:none; }
+.k7-stage { display:grid; grid-template-columns:minmax(0, 1.3fr) minmax(0, 1fr); gap:12px; margin-top:20px; }
+.k7-panel { position:relative; display:flex; flex-direction:column; min-width:0; border-radius:14px; background:var(--navy); color:var(--on-navy); box-shadow:var(--shadow-navy); overflow:hidden; }
+.k7-panel-head { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:22px; padding:14px 16px 0; }
+.k7-kicker { display:inline-flex; align-items:center; gap:8px; font:500 10.5px var(--font-mono); letter-spacing:.11em; text-transform:uppercase; color:var(--on-navy-faint); }
+.k7-live-dot { width:7px; height:7px; border-radius:50%; background:var(--on-navy-faint); }
+.k7-live-dot[data-state=running] { background:var(--accent-on-navy); box-shadow:0 0 8px rgb(63 179 168 / .8); animation:k7-breathe 1.8s ease-in-out infinite; }
+@keyframes k7-breathe { 50% { opacity:.45; } }
+.k7-checked { font:600 15px/1 var(--font-mono); font-variant-numeric:tabular-nums; color:var(--on-navy); white-space:nowrap; }
+.k7-checked small { font:500 11.5px var(--font-display); color:var(--on-navy-faint); }
+
+.k7-lane { position:relative; flex:1; min-height:152px; margin-top:8px; }
+.k7-lane-canvas { position:absolute; inset:0; display:block; width:100%; height:100%; }
+.k7-beam-label { position:absolute; top:0; left:60%; translate:-50% 0; padding:2px 6px; border-radius:6px; background:rgb(63 179 168 / .16); color:#8fd8d0; font:600 9.5px/1.2 var(--font-mono); letter-spacing:.08em; pointer-events:none; }
+.k7-catch-tag { position:absolute; translate:-50% -100%; padding:4px 8px; border-radius:8px; border:1px solid rgb(232 106 106 / .55); background:rgb(52 26 34 / .92); color:#f7b4b4; font:600 11px/1.2 var(--font-mono); white-space:nowrap; pointer-events:none; box-shadow:0 6px 18px -6px rgb(232 106 106 / .55); }
+.k7-lane-idle { position:absolute; top:50%; left:50%; translate:-50% -50%; width:max-content; max-width:calc(100% - 32px); margin:0; padding:7px 13px; border-radius:999px; background:rgb(16 29 45 / .9); box-shadow:0 0 0 1px var(--navy-line); text-align:center; font-size:12.5px; line-height:1.4; color:var(--on-navy-dim); }
+.k7-legend { display:flex; flex-wrap:wrap; gap:6px 14px; padding:4px 16px 13px; font-size:11.5px; color:var(--on-navy-faint); }
+.k7-legend span { display:inline-flex; align-items:center; gap:6px; }
+.k7-legend i { width:12px; height:4px; border-radius:2px; background:var(--accent-on-navy); }
+.k7-legend i[data-kind=watch] { background:var(--warn-on-navy); }
+.k7-legend i[data-kind=alert] { background:var(--crit-on-navy); }
+
+.k7-trail-id { font-size:11.5px; color:var(--on-navy-dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; transition:color 120ms ease; }
+.k7-trail-id:hover, .k7-trail-id:focus-visible { color:#fff; }
+.k7-graph { position:relative; flex:1; display:grid; min-height:200px; padding:2px 12px 0; }
+.k7-graph-frame { display:grid; align-items:center; }
+.k7-trail-svg { display:block; width:100%; height:auto; overflow:visible; }
+.k7-graph-empty { align-self:center; justify-self:center; max-width:250px; margin:0; text-align:center; font-size:12.5px; line-height:1.5; color:var(--on-navy-faint); }
+.k7-edge { stroke-linecap:round; }
+.k7-edge.is-flagged { stroke:var(--crit-on-navy); }
+.k7-edge.is-in, .k7-edge.is-out { stroke:rgb(63 179 168 / .5); }
+.k7-edge.is-loop { stroke:rgb(227 166 74 / .7); }
+.k7-flow { fill:#9fe3dc; }
+.k7-flow.is-flagged { fill:#f7b4b4; }
+.k7-flow.is-loop { fill:var(--warn-on-navy); }
+.k7-node.is-flagged { fill:var(--crit-on-navy); filter:drop-shadow(0 0 6px rgb(232 106 106 / .75)); }
+.k7-node.is-centre { fill:var(--navy-2); stroke:var(--accent-on-navy); stroke-width:1.6; }
+.k7-node.is-side { fill:var(--on-navy-dim); }
+.k7-node.is-side.is-loop { fill:var(--warn-on-navy); }
+.k7-node-ping { fill:none; stroke:var(--crit-on-navy); stroke-width:1.4; transform-box:fill-box; transform-origin:center; animation:k7-ping 2.2s cubic-bezier(.2,.7,.3,1) infinite; }
+@keyframes k7-ping { 0% { transform:scale(1); opacity:.8; } 80%, 100% { transform:scale(2.6); opacity:0; } }
+.k7-node-label { font:500 9.5px var(--font-mono); fill:var(--on-navy-faint); }
+.k7-node-label.is-flagged { fill:#f7b4b4; }
+.k7-edge-label { font:600 10px var(--font-mono); fill:#f7b4b4; }
+.k7-more { font:500 9.5px var(--font-display); fill:var(--on-navy-faint); }
+.k7-trail-foot { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 16px 13px; font-size:12px; color:var(--on-navy-faint); }
+.k7-trail-foot strong { color:var(--on-navy); font-weight:600; font-variant-numeric:tabular-nums; }
+.k7-trail-foot strong.is-loop { color:var(--warn-on-navy); }
+.k7-trail-foot a { color:var(--accent-on-navy); font-weight:550; white-space:nowrap; transition:color 120ms ease; }
+.k7-trail-foot a:hover, .k7-trail-foot a:focus-visible { color:#8fd8d0; }
+
+/* The open pill's alert rows: one column that never grows past the panel (long reasons are cut). */
+.island-alerts { grid-template-columns:minmax(0, 1fr); }
+
+/* The pill: a compact lane in the open panel, and the alert notice with its money trail. */
+.island-lane { position:relative; height:56px; margin:0 0 12px; border-radius:12px; background:var(--navy-raised); overflow:hidden; }
+.island-catch { align-items:center; width:min(446px, calc(100vw - 24px)); }
+.island-catch-graph { display:grid; place-items:center; flex-shrink:0; width:132px; height:76px; margin:-3px 0 -3px -3px; border-radius:12px; background:var(--navy-raised); }
+.island-catch-graph .k7-trail-svg { width:132px; height:72px; }
+.island-catch-dot { position:relative; width:11px; height:11px; border-radius:50%; background:var(--crit-on-navy); box-shadow:0 0 14px rgb(232 106 106 / .7); }
+.island-catch-dot::after { content:""; position:absolute; inset:-5px; border-radius:50%; border:1.5px solid rgb(232 106 106 / .6); animation:island-ping 1.4s cubic-bezier(.2,.7,.3,1) infinite; }
+
+@media (max-width:900px) { .k7-stage { grid-template-columns:minmax(0, 1fr); } .k7-lane { min-height:136px; } }
+@media (max-width:480px) {
+  .island-catch-graph { width:98px; height:60px; }
+  .island-catch-graph .k7-trail-svg { width:98px; height:54px; }
+  .island-catch .island-notice-go { display:none; }
+}
+@media (prefers-reduced-motion:reduce) { .k7-live-dot[data-state=running], .k7-node-ping, .island-catch-dot::after { animation:none; } }

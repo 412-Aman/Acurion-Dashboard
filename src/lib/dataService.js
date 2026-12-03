@@ -8,6 +8,7 @@ import { normalizeAlert, normalizeTransaction, normalizeAuditLog, validateReview
 import { setDataStatus, withTimeout, dataErrorCode } from './dataStatus.js';
 import { loadWorkspace, saveWorkspace } from './complianceStore.js';
 import { assessTransaction } from './amlEngine.js';
+import { buildTrail } from './moneyTrail.js';
 // Rule assessments for the case workspace's transactions. Saved ones are used as they are; a transaction
 // the Rules page has not assessed yet is assessed here (read-only), so its alert is never missing.
 function workspaceAssessments(state) {
@@ -159,6 +160,36 @@ export async function getTransactionById(id, { alertKey } = {}) {
   const snapshot=await withTimeout(get(dbQuery(ref(db,DATA_PATHS.transactions),orderByKey(),startAt(range[0]),endAt(range[1]))));
   for(const [key,value] of Object.entries(snapshot.val()||{})){const tx=normalizeTransaction(key,value);if(tx.id===id)return tx;}
   return null;
+}
+// The money trail around a K7 alert (see moneyTrail.js). K7 keys its records by tier and sequence
+// ("k7-h0000123" alerts, "k7-a0000124" worth a look), so the newest of each tier are read by key range and the
+// alert's own payments by its key: no database index needed. Found trails are kept for the page's lifetime.
+const trails=new Map();
+export function getK7Trail(alertId) {
+  if(!alertId)return Promise.resolve(null);
+  if(trails.has(alertId))return trails.get(alertId);
+  const promise=(async()=>{
+    if(DEMO_MODE){
+      if(!(import.meta.env.DEV&&import.meta.env.VITE_HOST_PREVIEW==='true'))return null;
+      const found=(await import('./hostPreview.js')).previewTrail(alertId);
+      return found?buildTrail(normalizeAlert(found.key,found.data),found.transactions.map(([key,data])=>normalizeTransaction(key,data))):null;
+    }
+    await withTimeout(requireSession());
+    let entry=null;
+    for(const tier of ['h','a']){
+      const snapshot=await withTimeout(get(dbQuery(ref(db,DATA_PATHS.alerts),orderByKey(),startAt(`k7-${tier}`),endAt(`k7-${tier}\uf8ff`),limitToLast(40))));
+      entry=entries(snapshot.val()).find(([key,data])=>normalizeAlert(key,data).id===alertId);
+      if(entry)break;
+    }
+    if(!entry)return null;
+    const range=transactionKeyRange(entry[0]);
+    const snapshot=await withTimeout(get(dbQuery(ref(db,DATA_PATHS.transactions),orderByKey(),startAt(range[0]),endAt(range[1]))));
+    return buildTrail(normalizeAlert(...entry),entries(snapshot.val()).map(([key,data])=>normalizeTransaction(key,data)));
+  })();
+  trails.set(alertId,promise);
+  // Not found yet (still being copied) or failed: the next call asks again.
+  promise.then(trail=>{if(!trail)trails.delete(alertId);},()=>trails.delete(alertId));
+  return promise;
 }
 export async function saveAlertReview(alert, review) {
   const errors=validateReview(review);if(errors.length)throw Object.assign(new Error(errors.join(' ')),{code:'data/invalid-review'});
