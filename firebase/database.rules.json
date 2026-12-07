@@ -109,6 +109,9 @@
         "columns": {
           ".validate": "newData.isString() && newData.val().length <= 4000 && (!data.exists() || newData.val() === data.val())"
         },
+        "checkWith": {
+          ".validate": "newData.isString() && (newData.val() === 'fraud' || newData.val() === 'laundering') && (!data.exists() || newData.val() === data.val())"
+        },
         "status": {
           ".validate": "newData.isString() && (!data.exists() ? newData.val() === 'uploading' : ((data.val() === 'uploading' && newData.val().matches(/^(queued|cancelled)$/)) || (data.val() === 'queued' && newData.val() === 'cancelled') || (data.val() === 'columns' && newData.val().matches(/^(queued|cancelled)$/))))"
         },

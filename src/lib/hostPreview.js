@@ -69,11 +69,11 @@ export function watchPreviewUpload(id, listener) {
   uploadListeners.add(relay); relay(listJobs()); return () => uploadListeners.delete(relay);
 }
 const step = (job, ms, change) => new Promise(r => setTimeout(() => { if (job.status !== 'cancelled') { Object.assign(job, change); pushJobs(); } r(); }, ms));
-export async function previewUpload(file, { onProgress, signal }) {
+export async function previewUpload(file, { checkWith = null, onProgress, signal }) {
   onProgress({ phase: 'packing', done: 0, total: 1 });
   const bytes = new Uint8Array(await file.arrayBuffer()), packed = await packFile(bytes);
   const id = `-Opreview${Date.now()}`;
-  jobs.set(id, { id, fileName: file.name, bytes: packed.bytes, byName: 'Demo analyst', mine: true, createdAt: Date.now(), status: 'uploading', progress: null, summary: null, error: null, finishedAt: null, columns: null, mapping: null });
+  jobs.set(id, { id, fileName: file.name, bytes: packed.bytes, byName: 'Demo analyst', mine: true, createdAt: Date.now(), checkWith, status: 'uploading', progress: null, summary: null, error: null, finishedAt: null, columns: null, mapping: null });
   pushJobs();
   for (let i = 1; i <= packed.chunks.length; i++) {
     if (signal?.aborted) { jobs.get(id).status = 'cancelled'; pushJobs(); throw Object.assign(new Error('Upload cancelled.'), { code: 'upload/cancelled' }); }

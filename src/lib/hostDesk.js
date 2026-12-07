@@ -6,7 +6,7 @@ import { db, requireSession } from './firebase.js';
 import { DEMO_MODE, DATA_PATHS } from './config.js';
 import { withTimeout } from './dataStatus.js';
 import { normalizeHostStatus } from './hostStatus.js';
-import { packFile } from './uploadPacking.js';
+import { packFile, checkWithOf } from './uploadPacking.js';
 
 // Written out in full (not via config.HOST_PREVIEW) so production builds drop the preview module entirely.
 const preview = import.meta.env.DEV && import.meta.env.VITE_HOST_PREVIEW === 'true' ? import('./hostPreview.js') : null;
@@ -82,7 +82,7 @@ export function normalizeJob(id, job, myUid) {
     mine: !!myUid && job?.by === myUid, createdAt: Number(job?.createdAt) || null, status: String(job?.status || 'uploading'),
     progress: host.progress || null, summary: host.summary || null, error: host.error || null,
     finishedAt: Number(host.finishedAt) || null, columns: normalizeColumns(host.columns),
-    mapping: job?.mapping && typeof job.mapping === 'object' ? job.mapping : null,
+    mapping: job?.mapping && typeof job.mapping === 'object' ? job.mapping : null, checkWith: checkWithOf(job?.checkWith),
   };
 }
 
@@ -113,8 +113,8 @@ export function watchUpload(id, listener) {
 
 // Packs and sends a file. onProgress({ phase: 'packing' | 'sending', done, total }). Returns the job ID.
 // `signal` (an AbortSignal) cancels it; the job is then marked cancelled so the host clears its chunks.
-export async function uploadDataset(file, { columns = [], onProgress = () => {}, signal } = {}) {
-  if (preview) return (await preview).previewUpload(file, { onProgress, signal });
+export async function uploadDataset(file, { columns = [], checkWith = null, onProgress = () => {}, signal } = {}) {
+  if (preview) return (await preview).previewUpload(file, { checkWith, onProgress, signal });
   const user = await withTimeout(requireSession());
   onProgress({ phase: 'packing', done: 0, total: 1 });
   const packed = await packFile(new Uint8Array(await file.arrayBuffer()));
@@ -124,6 +124,7 @@ export async function uploadDataset(file, { columns = [], onProgress = () => {},
     by: user.uid, byName: (user.displayName || user.email?.split('@')[0] || 'Investigator').slice(0, 120),
     fileName: file.name.slice(0, 200), bytes: packed.bytes, packedBytes: packed.packedBytes, chunks: packed.chunks.length,
     sha256: packed.sha256, columns: columns.join(', ').slice(0, 4000), status: 'uploading', createdAt: serverTimestamp(),
+    ...(checkWithOf(checkWith) ? { checkWith } : {}),
   }));
   try {
     let done = 0;

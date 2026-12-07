@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gunzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
-import { inspectCsv, uploadProblem, packFile, toBase64, splitChunks, MAX_UPLOAD_BYTES, CHUNK_CHARS, guessColumns, reviewMapping, reviewProblem, COLUMN_FIELDS, REQUIRED_FIELDS } from '../src/lib/uploadPacking.js';
+import { inspectCsv, uploadProblem, packFile, toBase64, splitChunks, MAX_UPLOAD_BYTES, CHUNK_CHARS, guessColumns, reviewMapping, reviewProblem, COLUMN_FIELDS, REQUIRED_FIELDS, CHECK_WITH, checkWithOf, fieldFor } from '../src/lib/uploadPacking.js';
 
 const csv = 'Timestamp,From Bank,Account,To Bank,Account,Amount Paid,Payment Currency\n' + '2022/09/06 00:00,11318,80100DB30,16109,80805A830,93.2,US Dollar\n'.repeat(30000);
 
@@ -85,4 +85,17 @@ test('the review cannot be confirmed with a required field empty or a column use
   assert.equal(reviewProblem({ sender: 'A', receiver: 'B', amount: 'C', timestamp: 'D', label: '' }), '');
   assert.equal(reviewProblem({}, ['sender', 'receiver', 'amount', 'timestamp']), '');
   assert.ok(COLUMN_FIELDS.every(f => f.id && f.label));
+});
+
+test('the uploader chooses K7 laundering or K7 fraud, and K7 fraud calls the payer a card and the payee a merchant', () => {
+  assert.deepEqual(CHECK_WITH.map(c => c.id), ['laundering', 'fraud']);
+  assert.equal(checkWithOf('fraud'), 'fraud');
+  assert.equal(checkWithOf('both'), null);
+  assert.equal(checkWithOf(undefined), null);
+  const sender = COLUMN_FIELDS.find(f => f.id === 'sender'), amount = COLUMN_FIELDS.find(f => f.id === 'amount');
+  assert.equal(fieldFor(sender, 'fraud').label, 'Card or payer');
+  assert.equal(fieldFor(sender, 'fraud').required, true);
+  assert.equal(fieldFor(COLUMN_FIELDS.find(f => f.id === 'receiver'), 'fraud').label, 'Merchant or payee');
+  assert.equal(fieldFor(sender, 'laundering'), sender);
+  assert.equal(fieldFor(amount, 'fraud'), amount);
 });

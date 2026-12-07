@@ -3,8 +3,8 @@
 // the pill can shrink back while a file is sent or scanned and pick up exactly where it was.
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { uploadState, subscribeUpload, chooseFile, clearFile, sendFile, abortSend, sentShare, pickColumn, confirmPicks, cancelJob, startOver } from '../lib/uploadFlow.js';
-import { COLUMN_FIELDS, reviewProblem, dateOrderNeeded, formatBytes, MAX_UPLOAD_BYTES } from '../lib/uploadPacking.js';
+import { uploadState, subscribeUpload, chooseFile, clearFile, sendFile, abortSend, sentShare, pickColumn, confirmPicks, cancelJob, startOver, chooseCheck } from '../lib/uploadFlow.js';
+import { COLUMN_FIELDS, CHECK_WITH, fieldFor, reviewProblem, dateOrderNeeded, formatBytes, MAX_UPLOAD_BYTES } from '../lib/uploadPacking.js';
 import { describeUpload } from '../lib/hostDesk.js';
 import { exitDemo } from '../lib/config.js';
 import { infoButton } from '../components/infoPop.js';
@@ -119,9 +119,18 @@ function ColumnPicker({ s, field }: { s: any; field: (typeof COLUMN_FIELDS)[numb
   </div>;
 }
 
+// The uploader's K7 for this file: K7 laundering or K7 fraud. Nothing is sent before one is chosen.
+function CheckWith({ value }: { value: string | null | undefined }) {
+  return <div className="up-order up-check" role="radiogroup" aria-label="Check with">
+    <span>Check with</span>
+    <div>{CHECK_WITH.map(c => <button key={c.id} type="button" role="radio" aria-checked={value === c.id} title={c.hint} onClick={() => chooseCheck(c.id)}>{c.label}</button>)}</div>
+  </div>;
+}
+
 function Review({ s }: { s: any }) {
   const review = s.job.columns, [moreOpen, setMoreOpen] = useState(false);
-  const core = COLUMN_FIELDS.filter(f => !f.more), more = COLUMN_FIELDS.filter(f => f.more);
+  const shown = COLUMN_FIELDS.map(f => fieldFor(f, s.job.checkWith));
+  const core = shown.filter(f => !f.more), more = shown.filter(f => f.more);
   const tones = core.map(f => statusOf(s, f.id)[0]);
   const count = (t: string) => tones.filter(x => x === t).length;
   const known = FORMATS[review.datasetType];
@@ -200,9 +209,10 @@ export function UploadPanel({ host, onClose, readOnly = false }: { host: any; on
     body = <div className="up-center"><span className="up-orb"><Icon name="lock" size={26} /></span><p>Uploads are scanned on your team’s Acurion computer and shared with your team, so they need a signed-in account.</p></div>;
     foot = <><button type="button" className="island-button" onClick={onClose}>Not now</button><button ref={primary as any} type="button" className="island-button is-primary" onClick={() => { exitDemo(); location.href = 'login.html?next=index.html'; }}>Sign in</button></>;
   } else if (s.step === 'choose') {
-    at = 0; title = s.file ? 'Ready to upload' : 'Find laundering in a bank file';
+    at = 0; title = s.file ? 'Ready to upload' : 'Find laundering or fraud in a file';
     const drop = (event: React.DragEvent) => { event.preventDefault(); setOver(false); chooseFile(event.dataTransfer.files[0]); };
     body = !s.file ? <>
+      <CheckWith value={s.checkWith} />
       <label className="up-drop" data-over={over || undefined} onDragOver={event => { event.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop}>
         <motion.span className="up-orb" animate={over && !reduced ? { scale: 1.12, y: -4 } : { scale: 1, y: 0 }} transition={{ type: 'spring', bounce: 0.35, duration: 0.4 }}><Icon name="upload" size={28} /></motion.span>
         <strong>Drop a CSV file here</strong>
@@ -211,15 +221,16 @@ export function UploadPanel({ host, onClose, readOnly = false }: { host: any; on
       </label>
       <div className="up-needs">
         <span>It needs</span>
-        {['sender', 'receiver', 'amount', 'timestamp'].map(id => <span className="up-need" key={id}><Icon name={id} size={14} />{COLUMN_FIELDS.find(f => f.id === id)!.label.replace(' and time', '')}</span>)}
+        {['sender', 'receiver', 'amount', 'timestamp'].map(id => <span className="up-need" key={id}><Icon name={id} size={14} />{fieldFor(COLUMN_FIELDS.find(f => f.id === id)!, s.checkWith).label.replace(' and time', '')}</span>)}
         <Info title="What makes a good file" html={`<ul><li>A CSV file up to ${esc(formatBytes(MAX_UPLOAD_BYTES))}, such as a bank export or the IBM AML or PaySim data.</li><li>A week or more of payments works best: Acurion learns each account’s habits from the file itself.</li><li>A column of known outcomes (for example “Is Laundering”) is only used to measure the results.</li></ul><p>Your file is compressed and fingerprinted in this browser, sent to your team’s Acurion scanner, and deleted from it after the scan. The results are shared with your team.</p>`} />
       </div>
     </> : <>
       <div className="up-file"><span className="up-file-icon"><Icon name="file" size={20} /></span><div><strong>{s.file.name}</strong><small>{formatBytes(s.file.size)}{s.inspection?.rowsEstimate ? ` · about ${n(s.inspection.rowsEstimate)} rows` : ''}</small></div><button type="button" className="up-link" onClick={clearFile}>Change</button></div>
       {s.inspection?.columns.length ? <div className="up-cols"><span>{s.inspection.columns.length} columns found</span><div>{s.inspection.columns.slice(0, 8).map((c: string) => <code key={c}>{c}</code>)}{s.inspection.columns.length > 8 ? <small>+{s.inspection.columns.length - 8}</small> : null}</div></div> : null}
-      {s.problem ? <p className="up-problem" role="alert">{s.problem}</p> : <Scanner host={host} />}
+      <CheckWith value={s.checkWith} />
+      {s.problem ? <p className="up-problem" role="alert">{s.problem}</p> : !s.checkWith ? <p className="up-hint">Choose K7 laundering or K7 fraud for this file.</p> : <Scanner host={host} />}
     </>;
-    foot = <><button type="button" className="island-button" onClick={onClose}>Cancel</button><button ref={primary as any} type="button" className="island-button is-primary" disabled={!s.file || !!s.problem} onClick={sendFile}><Icon name="upload" size={15} />Upload</button></>;
+    foot = <><button type="button" className="island-button" onClick={onClose}>Cancel</button><button ref={primary as any} type="button" className="island-button is-primary" disabled={!s.file || !!s.problem || !s.checkWith} onClick={sendFile}><Icon name="upload" size={15} />Upload</button></>;
   } else if (s.step === 'sending') {
     at = 0; title = 'Sending your file';
     const share = sentShare(s.progress);
@@ -231,7 +242,7 @@ export function UploadPanel({ host, onClose, readOnly = false }: { host: any; on
     foot = <>{status === 'queued' && (job?.mine ?? true) ? <button type="button" className="island-button" onClick={cancelJob}>Cancel upload</button> : null}{keepWorking}</>;
   } else if (s.step === 'columns' && !job.mine) {
     at = 1; title = `Waiting for ${job.byName}`;
-    body = <><p className="up-lead">{job.byName} is checking the columns of {job.fileName}. It is scanned once they confirm.</p><div className="up-maps" data-readonly>{COLUMN_FIELDS.filter(f => f.required).map(f => <div className="up-map" key={f.id} data-tone="fixed"><span className="up-map-field"><span className="up-map-icon"><Icon name={f.id} /></span><strong>{f.label}</strong></span><span className="up-map-fixed">{job.columns.suggested[f.id] || 'Not matched yet'}</span></div>)}</div></>;
+    body = <><p className="up-lead">{job.byName} is checking the columns of {job.fileName}. It is scanned once they confirm.</p><div className="up-maps" data-readonly>{COLUMN_FIELDS.filter(f => f.required).map(f => fieldFor(f, job.checkWith)).map(f => <div className="up-map" key={f.id} data-tone="fixed"><span className="up-map-field"><span className="up-map-icon"><Icon name={f.id} /></span><strong>{f.label}</strong></span><span className="up-map-fixed">{job.columns.suggested[f.id] || 'Not matched yet'}</span></div>)}</div></>;
     foot = <button ref={primary as any} type="button" className="island-button is-primary" onClick={onClose}>Close</button>;
   } else if (s.step === 'columns') {
     at = 1; kicker = job.fileName; title = 'Check the columns';
@@ -241,8 +252,9 @@ export function UploadPanel({ host, onClose, readOnly = false }: { host: any; on
     const scan = () => confirmPicks().then(() => { if (uploadState().step === 'analysing') openK7Live(job.id, true); });
     foot = <><button type="button" className="island-button" onClick={cancelJob}>Cancel upload</button><button ref={primary as any} type="button" className="island-button is-primary" disabled={!!problem || s.confirming} onClick={scan}>{s.confirming ? 'Starting…' : 'Looks right, scan it'}</button></>;
   } else if (s.step === 'analysing') {
-    at = 2; title = 'Scanning for laundering';
-    body = <div className="up-center"><span className="up-orb is-pulsing"><Icon name="graph" size={26} /></span><p className="up-center-title">{job?.fileName || s.file?.name}</p><p>{status === 'analysing' && job?.progress?.note ? job.progress.note : 'Checking every payment and the links between accounts.'}</p><ScanStages status={status} /><p className="up-hint">You can keep working. The pill tells you when it is done.</p></div>;
+    const fraud = (job?.checkWith || s.checkWith) === 'fraud';
+    at = 2; title = fraud ? 'Scanning for fraud' : 'Scanning for laundering';
+    body = <div className="up-center"><span className="up-orb is-pulsing"><Icon name="graph" size={26} /></span><p className="up-center-title">{job?.fileName || s.file?.name}</p><p>{status === 'analysing' && job?.progress?.note ? job.progress.note : fraud ? 'Checking every payment against each card’s or payer’s own habits.' : 'Checking every payment and the links between accounts.'}</p><ScanStages status={status} /><p className="up-hint">You can keep working. The pill tells you when it is done.</p></div>;
     foot = <>{status === 'queued' && job?.mine ? <button type="button" className="island-button" onClick={cancelJob}>Cancel upload</button> : null}<button type="button" className="island-button" onClick={() => openK7Live(job?.id || s.jobId || null, true)}>Watch K7 live</button>{keepWorking}</>;
   } else if (s.step === 'done') {
     at = 3; kicker = job.fileName; title = 'Scan complete';

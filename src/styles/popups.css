@@ -134,6 +134,7 @@ button.island-notice { border:0; background:none; color:inherit; font:inherit; t
 .up-order > div { display:flex; gap:4px; padding:3px; border-radius:999px; background:var(--navy-2); }
 .up-order button { height:28px; padding:0 12px; border:0; border-radius:999px; background:none; color:var(--on-navy-dim); font:550 12.5px var(--font-display); cursor:pointer; transition:background-color 160ms ease, color 160ms ease; }
 .up-order button[aria-checked=true] { background:var(--on-navy); color:var(--navy); }
+.up-check { margin:0 0 12px; box-shadow:inset 0 0 0 1px rgb(255 255 255 / .14); }
 .up-more { display:flex; align-items:center; gap:8px; width:100%; padding:10px 12px; border:0; border-radius:14px; background:var(--navy-raised); color:var(--on-navy); font:600 13px var(--font-display); text-align:left; cursor:pointer; }
 .up-more small { min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; font-size:12px; color:var(--on-navy-faint); }
 .up-more > svg { color:var(--on-navy-faint); transition:transform 200ms var(--motion-ease); }

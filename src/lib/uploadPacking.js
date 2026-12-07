@@ -98,6 +98,22 @@ export const COLUMN_FIELDS = [
 ];
 export const REQUIRED_FIELDS = COLUMN_FIELDS.filter(f => f.required).map(f => f.id);
 
+// Which K7 checks the file, chosen before it is sent (uploadJobs/{id}/checkWith): K7 laundering (money moving
+// between accounts) or K7 fraud (card or payment fraud). The host's desk reads the same two words.
+export const CHECK_WITH = [
+  { id: 'laundering', label: 'K7 laundering', hint: 'Money moving between accounts' },
+  { id: 'fraud', label: 'K7 fraud', hint: 'Card or payment fraud' },
+];
+export const checkWithOf = value => CHECK_WITH.some(c => c.id === value) ? value : null;
+
+// A field as the review shows it for the chosen K7: for K7 fraud the payer is a card (or an account) and the
+// receiver a merchant (or an account).
+const FRAUD_FIELDS = {
+  sender: { label: 'Card or payer', hint: 'The card number, or the account that pays' },
+  receiver: { label: 'Merchant or payee', hint: 'The shop or account that is paid' },
+};
+export const fieldFor = (field, checkWith) => checkWith === 'fraud' && FRAUD_FIELDS[field.id] ? { ...field, ...FRAUD_FIELDS[field.id] } : field;
+
 const NAME_HINTS = {
   sender: /from|orig|payer|debit|sender|source|remit|out|src/i, receiver: /\bto\b|dest|benef|credit|receiv|payee|target|\bin\b|counterpart/i,
   amount: /amount|amt|value|sum|total|paid|debit|credit/i, timestamp: /date|time|stamp|posted|booked|when|created/i,

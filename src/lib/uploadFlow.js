@@ -1,7 +1,7 @@
 // The upload flow's state, outside any one view: choose a CSV, send it, confirm the columns, follow the scan,
 // show the results. The header pill (src/islands/upload-panel.tsx) draws it and can shrink back to a pill
 // without losing an upload in progress. Nothing is scored before the uploader has confirmed the columns.
-import { inspectCsv, uploadProblem, COLUMN_FIELDS, guessColumns, reviewMapping, reviewProblem } from './uploadPacking.js';
+import { inspectCsv, uploadProblem, COLUMN_FIELDS, guessColumns, reviewMapping, reviewProblem, checkWithOf } from './uploadPacking.js';
 import { uploadDataset, watchUpload, cancelUpload, confirmColumns } from './hostDesk.js';
 import { DEMO_MODE, HOST_PREVIEW } from './config.js';
 
@@ -31,16 +31,21 @@ export function onUploadRequest(open) {
 export function beginUpload(jobId) {
   if (DEMO_MODE && !HOST_PREVIEW) { set({ step: 'signin' }); return; }
   if (jobId) { if (state.jobId !== jobId || !ACTIVE.concat('done', 'failed').includes(state.step)) { set({ step: 'analysing', jobId }); follow(jobId); } return; }
-  if (!ACTIVE.includes(state.step)) set({ step: 'choose' });
+  if (!ACTIVE.includes(state.step)) set({ step: 'choose', checkWith: state.checkWith });
 }
 
 export async function chooseFile(file) {
   if (!file) return;
   const sample = await file.slice(0, 65536).text().catch(() => '');
   const inspection = inspectCsv(sample, file.size);
-  set({ step: 'choose', file, inspection, problem: uploadProblem(file, inspection) });
+  set({ step: 'choose', file, inspection, problem: uploadProblem(file, inspection), checkWith: state.checkWith });
 }
-export const clearFile = () => set({ step: 'choose' });
+export const clearFile = () => set({ step: 'choose', checkWith: state.checkWith });
+
+// The uploader's K7 for the next file: 'laundering' or 'fraud' (kept until changed).
+export function chooseCheck(value) {
+  if (state.step === 'choose' && checkWithOf(value)) set({ ...state, checkWith: value });
+}
 
 function follow(jobId) {
   stopJob();
@@ -51,27 +56,27 @@ function follow(jobId) {
       // A fresh review: start from what the scanner matched, plus a guess for anything required it could not.
       const guessed = guessColumns(job.columns.columns, job.columns.suggested), picks = {};
       for (const { id } of COLUMN_FIELDS) if (!job.columns.fixed.includes(id)) picks[id] = job.columns.suggested[id] || guessed[id] || '';
-      set({ step, jobId, job, picks, guessed, askedAt: job.columns.askedAt });
+      set({ step, jobId, job, picks, guessed, askedAt: job.columns.askedAt, checkWith: state.checkWith });
     } else set({ ...state, jobId, job, step, confirming: step === 'columns' ? state.confirming : false });
     if (step === 'done' || step === 'failed') { stopJob(); stopJob = () => {}; }
   });
 }
 
 export async function sendFile() {
-  const { file, inspection, problem } = state;
-  if (!file || problem) return;
+  const { file, inspection, problem, checkWith } = state;
+  if (!file || problem || !checkWithOf(checkWith)) return;
   controller = new AbortController();
-  set({ step: 'sending', file, progress: { phase: 'packing', done: 0, total: 1 } });
+  set({ step: 'sending', file, checkWith, progress: { phase: 'packing', done: 0, total: 1 } });
   try {
-    const jobId = await uploadDataset(file, { columns: inspection?.columns || [], signal: controller.signal,
+    const jobId = await uploadDataset(file, { columns: inspection?.columns || [], checkWith, signal: controller.signal,
       onProgress: progress => { if (state.step === 'sending' && state.file === file) set({ ...state, progress }); } });
     // If the panel moved on to another upload meanwhile, this one is still listed under Transactions.
     if (state.step !== 'sending' || state.file !== file) return;
-    set({ step: 'analysing', jobId, file });
+    set({ step: 'analysing', jobId, file, checkWith });
     follow(jobId);
   } catch (error) {
     if (state.step !== 'sending' || state.file !== file) return;
-    set(error.code === 'upload/cancelled' ? { step: 'choose' } : { step: 'failed', file, error: error.message || 'The upload could not be sent. Check your connection and try again.' });
+    set(error.code === 'upload/cancelled' ? { step: 'choose', checkWith } : { step: 'failed', file, checkWith, error: error.message || 'The upload could not be sent. Check your connection and try again.' });
   } finally { controller = null; }
 }
 export const abortSend = () => controller?.abort();
@@ -100,4 +105,4 @@ export async function confirmPicks() {
 }
 
 export const cancelJob = () => { if (state.jobId) cancelUpload(state.jobId).catch(() => {}); };
-export function startOver() { stopJob(); stopJob = () => {}; set({ step: 'choose' }); }
+export function startOver() { stopJob(); stopJob = () => {}; set({ step: 'choose', checkWith: state.checkWith }); }
